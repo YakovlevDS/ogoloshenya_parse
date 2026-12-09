@@ -1,1 +1,147 @@
 
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OLX в Excel</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e293b">
+<style>
+  body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0;
+         margin: 0; padding: 24px; display: flex; justify-content: center; }
+  .card { background: #1e293b; border-radius: 16px; padding: 24px;
+          width: 100%; max-width: 520px; }
+  h1 { margin-top: 0; font-size: 22px; }
+  input { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 8px;
+          border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 16px; }
+  button { margin-top: 12px; width: 100%; padding: 12px; border: 0; border-radius: 8px;
+           background: #3b82f6; color: white; font-size: 16px; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  #status { margin-top: 12px; min-height: 20px; font-size: 14px; color: #94a3b8; }
+  table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 14px; }
+  td { border-top: 1px solid #334155; padding: 6px 4px; vertical-align: top; }
+  td:first-child { width: 35%; color: #94a3b8; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Объявление OLX в Excel</h1>
+  <input id="url" placeholder="Вставьте ссылку на объявление OLX">
+  <button id="go">Скачать Excel</button>
+  <div id="status"></div>
+  <table id="preview"></table>
+</div>
+
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script>
+const WORKER_URL = "https://ВАШ-WORKER.ВАШ-АККАУНТ.workers.dev";
+
+const $ = (id) => document.getElementById(id);
+
+function textOf(doc, selector) {
+  const el = doc.querySelector(selector);
+  return el ? el.innerText || el.textContent.trim() : "";
+}
+
+function findProduct(doc) {
+  for (const tag of doc.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      const data = JSON.parse(tag.textContent);
+      const items = Array.isArray(data) ? data : [data];
+      for (const item of items) {
+        if (item && (item["@type"] === "Product" || item["@type"] === "Offer")) return item;
+      }
+    } catch (e) {}
+  }
+  return {};
+}
+
+function parseAd(html, url) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const ld = findProduct(doc);
+  const offers = (ld.offers && typeof ld.offers === "object") ? ld.offers : {};
+  const area = offers.areaServed && offers.areaServed.name ? offers.areaServed.name : "";
+  let images = ld.image || [];
+  if (typeof images === "string") images = [images];
+  const idMatch = url.match(/ID([A-Za-z0-9]+)\.html/);
+
+  const rows = [
+    ["Ссылка", url],
+    ["ID объявления", idMatch ? idMatch[1] : ""],
+    ["Заголовок", ld.name || textOf(doc, "h4, h1")],
+    ["Цена", `${offers.price || textOf(doc, '[data-testid="ad-price-container"]')} ${offers.priceCurrency || ""}`.trim()],
+    ["Город", area],
+    ["Продавец", textOf(doc, '[data-testid="user-profile-user-name"]')],
+    ["Описание", ld.description || textOf(doc, '[data-cy="ad_description"]')],
+    ["Фото", images.join("\n")],
+  ];
+
+  doc.querySelectorAll('[data-testid="main"] ul li, [data-cy="ad-params"] li').forEach((li) => {
+    const line = li.textContent.trim();
+    const i = line.indexOf(":");
+    if (i > 0) rows.push([line.slice(0, i).trim(), line.slice(i + 1).trim()]);
+  });
+  return rows;
+}
+
+function showPreview(rows) {
+  const table = $("preview");
+  table.innerHTML = "";
+  for (const [key, value] of rows) {
+    const tr = document.createElement("tr");
+    const a = document.createElement("td");
+    const b = document.createElement("td");
+    a.textContent = key;
+    b.textContent = String(value).slice(0, 300);
+    tr.append(a, b);
+    table.append(tr);
+  }
+}
+
+function downloadXlsx(rows) {
+  const sheet = XLSX.utils.aoa_to_sheet([["Поле", "Значение"], ...rows]);
+  sheet["!cols"] = [{ wch: 25 }, { wch: 100 }];
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, "Объявление");
+  XLSX.writeFile(book, "ad.xlsx");
+}
+
+$("go").addEventListener("click", async () => {
+  const url = $("url").value.trim();
+  if (!url) { $("status").textContent = "Вставьте ссылку"; return; }
+  $("go").disabled = true;
+  $("status").textContent = "Загружаю объявление…";
+  try {
+    const resp = await fetch(`${WORKER_URL}?url=${encodeURIComponent(url)}`);
+    if (!resp.ok) throw new Error("Ответ " + resp.status);
+    const html = await resp.text();
+    const rows = parseAd(html, url);
+    showPreview(rows);
+    downloadXlsx(rows);
+    $("status").textContent = "Готово, файл ad.xlsx скачан";
+  } catch (e) {
+    $("status").textContent = "Ошибка: " + e.message;
+  } finally {
+    $("go").disabled = false;
+  }
+});
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
+Часть 3. Манифест и сервис-воркер
+Эти два файла кладутся рядом с index.html в корень репозитория. Первый называется manifest.json.
+{
+  "name": "OLX в Excel",
+  "short_name": "OLX Excel",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1e293b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
