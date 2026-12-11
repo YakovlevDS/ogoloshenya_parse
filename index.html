@@ -1,10 +1,9 @@
-
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OLX в Excel</title>
+<title>Объявления в Excel</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#1e293b">
 <style>
@@ -13,22 +12,33 @@
   .card { background: #1e293b; border-radius: 16px; padding: 24px;
           width: 100%; max-width: 520px; }
   h1 { margin-top: 0; font-size: 22px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tab { margin: 0; flex: 1; background: #0f172a; border: 1px solid #475569; color: #94a3b8; }
+  .tab.active { background: #3b82f6; border-color: #3b82f6; color: white; }
   input { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 8px;
           border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 16px; }
   button { margin-top: 12px; width: 100%; padding: 12px; border: 0; border-radius: 8px;
            background: #3b82f6; color: white; font-size: 16px; cursor: pointer; }
   button:disabled { opacity: .5; }
-  #status { margin-top: 12px; min-height: 20px; font-size: 14px; color: #94a3b8; }
+  button.secondary { background: #475569; }
+  button.hidden, .hidden { display: none; }
+  #status { margin-top: 12px; min-height: 20px; font-size: 14px; color: #94a3b8; white-space: pre-line; }
   table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 14px; }
   td { border-top: 1px solid #334155; padding: 6px 4px; vertical-align: top; }
-  td:first-child { width: 35%; color: #94a3b8; }
+  #preview td:first-child { width: 35%; color: #94a3b8; }
 </style>
 </head>
 <body>
 <div class="card">
-  <h1>Объявление OLX в Excel</h1>
+  <h1>Объявления OLX в Excel</h1>
+  <div class="tabs">
+    <button class="tab active" id="tab-one">Одно объявление</button>
+    <button class="tab" id="tab-author">Все объявления автора</button>
+  </div>
   <input id="url" placeholder="Вставьте ссылку на объявление OLX">
   <button id="go">Скачать Excel</button>
+  <button id="cancel" class="secondary hidden">Остановить</button>
+  <button id="save" class="hidden">Скачать Excel</button>
   <div id="status"></div>
   <table id="preview"></table>
 </div>
@@ -36,70 +46,174 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script>
 const WORKER_URL = "https://ogolosha.1d3ddd.workers.dev/";
+const MAX_PAGES = 30;      // максимум страниц списка у автора
+const CONCURRENCY = 3;     // сколько объявлений грузим одновременно
+const CELL_LIMIT = 32000;  // лимит Excel на ячейку — 32767 символов
 
 const $ = (id) => document.getElementById(id);
+let mode = "one";
+let cancelled = false;
+let collected = [];
+
+/* ---------- сеть ---------- */
+
+async function fetchHtml(url, retries = 1) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const resp = await fetch(`${WORKER_URL}?url=${encodeURIComponent(url)}`);
+      if (!resp.ok) throw new Error("Ответ " + resp.status);
+      return await resp.text();
+    } catch (e) {
+      if (attempt >= retries) throw e;
+      await new Promise((r) => setTimeout(r, 800));
+    }
+  }
+}
+
+/* ---------- разбор одного объявления ---------- */
 
 function textOf(doc, selector) {
   const el = doc.querySelector(selector);
-  return el ? el.innerText || el.textContent.trim() : "";
+  return el ? (el.innerText || el.textContent || "").trim() : "";
 }
 
-function findProduct(doc) {
+function ldItems(doc) {
+  const out = [];
+  const push = (x) => {
+    if (Array.isArray(x)) x.forEach(push);
+    else if (x && typeof x === "object") {
+      out.push(x);
+      if (x["@graph"]) push(x["@graph"]);
+    }
+  };
   for (const tag of doc.querySelectorAll('script[type="application/ld+json"]')) {
+    try { push(JSON.parse(tag.textContent)); } catch (e) {}
+  }
+  return out;
+}
+
+function findCategory(doc, title) {
+  let crumbs = [];
+  const list = ldItems(doc).find((i) => i["@type"] === "BreadcrumbList");
+  if (list && Array.isArray(list.itemListElement)) {
+    crumbs = list.itemListElement.map((e) => e.name || (e.item && e.item.name) || "");
+  }
+  if (!crumbs.length) {
+    crumbs = [...doc.querySelectorAll(
+      '[data-testid="breadcrumbs"] a, [data-cy="breadcrumbs"] a, nav[aria-label*="read" i] a'
+    )].map((a) => a.textContent);
+  }
+  return crumbs
+    .map((c) => String(c).trim())
+    .filter((c) => c && c !== title && !/^(головна|главная|home|olx)$/i.test(c))
+    .join(" > ");
+}
+
+function parseAd(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const meta = (p) => {
+    const m = doc.querySelector(`meta[property="${p}"]`);
+    return m ? m.content : "";
+  };
+  const ld = ldItems(doc).find((i) => i["@type"] === "Product" || i["@type"] === "Offer") || {};
+  const offers = Array.isArray(ld.offers) ? ld.offers[0] : ld.offers;
+  const o = offers && typeof offers === "object" ? offers : {};
+
+  const title = ld.name || textOf(doc, '[data-cy="ad_title"], h4, h1') || meta("og:title");
+  const price = (o.price
+    ? `${o.price} ${o.priceCurrency || ""}`.trim()
+    : textOf(doc, '[data-testid="ad-price-container"]'));
+  const text = ld.description || textOf(doc, '[data-cy="ad_description"]') || meta("og:description");
+
+  let images = ld.image || [];
+  if (!Array.isArray(images)) images = [images];
+  images = images.map((i) => (typeof i === "string" ? i : (i && (i.url || i.contentUrl)) || ""));
+  if (!images.filter(Boolean).length && meta("og:image")) images = [meta("og:image")];
+  images = [...new Set(images.filter(Boolean))];
+
+  return { title, category: findCategory(doc, title), price, text, images };
+}
+
+const FIELDS = [
+  ["Заголовок", (a) => a.title],
+  ["Категория", (a) => a.category],
+  ["Цена", (a) => a.price],
+  ["Текст", (a) => a.text],
+  ["Картинки", (a) => a.images.join("\n")],
+];
+const cut = (s) => String(s || "").slice(0, CELL_LIMIT);
+
+/* ---------- страница автора ---------- */
+
+// Достаём ссылки вида ...-IDxxxx.html из всего HTML (и из разметки, и из встроенного JSON)
+function extractAdLinks(html, baseUrl) {
+  const clean = html.replace(/\\u002F/gi, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&");
+  const base = new URL(baseUrl);
+  const found = new Map();
+  for (const m of clean.matchAll(/[^\s"'<>()\\]*?-ID([A-Za-z0-9]+)\.html/g)) {
     try {
-      const data = JSON.parse(tag.textContent);
-      const items = Array.isArray(data) ? data : [data];
-      for (const item of items) {
-        if (item && (item["@type"] === "Product" || item["@type"] === "Offer")) return item;
-      }
+      const u = new URL(m[0], base);
+      if (u.hostname !== base.hostname) continue;
+      u.search = ""; u.hash = "";
+      if (!found.has(m[1])) found.set(m[1], u.toString());
     } catch (e) {}
   }
-  return {};
+  return found;
 }
 
-function parseAd(html, url) {
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const ld = findProduct(doc);
-  const offers = (ld.offers && typeof ld.offers === "object") ? ld.offers : {};
-  const area = offers.areaServed && offers.areaServed.name ? offers.areaServed.name : "";
-  let images = ld.image || [];
-  if (typeof images === "string") images = [images];
-  const idMatch = url.match(/ID([A-Za-z0-9]+)\.html/);
-
-  const rows = [
-    ["Ссылка", url],
-    ["ID объявления", idMatch ? idMatch[1] : ""],
-    ["Заголовок", ld.name || textOf(doc, "h4, h1")],
-    ["Цена", `${offers.price || textOf(doc, '[data-testid="ad-price-container"]')} ${offers.priceCurrency || ""}`.trim()],
-    ["Город", area],
-    ["Продавец", textOf(doc, '[data-testid="user-profile-user-name"]')],
-    ["Описание", ld.description || textOf(doc, '[data-cy="ad_description"]')],
-    ["Фото", images.join("\n")],
-  ];
-
-  doc.querySelectorAll('[data-testid="main"] ul li, [data-cy="ad-params"] li').forEach((li) => {
-    const line = li.textContent.trim();
-    const i = line.indexOf(":");
-    if (i > 0) rows.push([line.slice(0, i).trim(), line.slice(i + 1).trim()]);
-  });
-  return rows;
+function pageUrl(base, n) {
+  const u = new URL(base);
+  if (n > 1) u.searchParams.set("page", n); else u.searchParams.delete("page");
+  return u.toString();
 }
+
+async function collectAdLinks(profileUrl, setStatus) {
+  const found = new Map();
+  for (let p = 1; p <= MAX_PAGES && !cancelled; p++) {
+    let html;
+    try {
+      html = await fetchHtml(pageUrl(profileUrl, p));
+    } catch (e) {
+      if (p === 1) throw e;
+      setStatus(`Страница ${p} не загрузилась, продолжаю с тем, что есть`);
+      break;
+    }
+    let added = 0;
+    for (const [id, u] of extractAdLinks(html, profileUrl)) {
+      if (!found.has(id)) { found.set(id, u); added++; }
+    }
+    setStatus(`Ищу объявления автора: страница ${p}, найдено ${found.size}`);
+    if (!added) break;
+  }
+  return [...found.values()];
+}
+
+async function mapPool(items, limit, fn) {
+  let next = 0;
+  const run = async () => {
+    while (next < items.length && !cancelled) await fn(items[next], next++);
+  };
+  await Promise.all(Array.from({ length: limit }, run));
+}
+
+/* ---------- Excel и интерфейс ---------- */
 
 function showPreview(rows) {
   const table = $("preview");
   table.innerHTML = "";
-  for (const [key, value] of rows) {
+  for (const cells of rows) {
     const tr = document.createElement("tr");
-    const a = document.createElement("td");
-    const b = document.createElement("td");
-    a.textContent = key;
-    b.textContent = String(value).slice(0, 300);
-    tr.append(a, b);
+    for (const c of cells) {
+      const td = document.createElement("td");
+      td.textContent = String(c).slice(0, 300);
+      tr.append(td);
+    }
     table.append(tr);
   }
 }
 
-function downloadXlsx(rows) {
+function saveOne(ad) {
+  const rows = FIELDS.map(([name, get]) => [name, cut(get(ad))]);
   const sheet = XLSX.utils.aoa_to_sheet([["Поле", "Значение"], ...rows]);
   sheet["!cols"] = [{ wch: 25 }, { wch: 100 }];
   const book = XLSX.utils.book_new();
@@ -107,23 +221,86 @@ function downloadXlsx(rows) {
   XLSX.writeFile(book, "ad.xlsx");
 }
 
+function saveMany(ads) {
+  const sheet = XLSX.utils.aoa_to_sheet([
+    FIELDS.map(([name]) => name),
+    ...ads.map((ad) => FIELDS.map(([, get]) => cut(get(ad)))),
+  ]);
+  sheet["!cols"] = [{ wch: 40 }, { wch: 30 }, { wch: 15 }, { wch: 80 }, { wch: 60 }];
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, "Объявления");
+  XLSX.writeFile(book, `ads_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+function setMode(m) {
+  mode = m;
+  $("tab-one").classList.toggle("active", m === "one");
+  $("tab-author").classList.toggle("active", m === "author");
+  $("url").placeholder = m === "one"
+    ? "Вставьте ссылку на объявление OLX"
+    : "Вставьте ссылку на страницу автора OLX";
+  $("go").textContent = m === "one" ? "Скачать Excel" : "Собрать все объявления";
+  $("save").classList.add("hidden");
+  $("preview").innerHTML = "";
+  $("status").textContent = "";
+}
+$("tab-one").addEventListener("click", () => setMode("one"));
+$("tab-author").addEventListener("click", () => setMode("author"));
+$("cancel").addEventListener("click", () => { cancelled = true; $("status").textContent = "Останавливаю…"; });
+$("save").addEventListener("click", () => collected.length && saveMany(collected));
+
+const setStatus = (t) => { $("status").textContent = t; };
+
+async function runOne(url) {
+  setStatus("Загружаю объявление…");
+  const ad = parseAd(await fetchHtml(url));
+  showPreview(FIELDS.map(([name, get]) => [name, get(ad)]));
+  saveOne(ad);
+  setStatus("Готово, файл ad.xlsx скачан");
+}
+
+async function runAuthor(url) {
+  if (!/(^|\.)olx\./i.test(new URL(url).hostname)) {
+    throw new Error("Сбор со страницы автора пока работает только для OLX");
+  }
+  collected = [];
+  $("save").classList.add("hidden");
+  const links = await collectAdLinks(url, setStatus);
+  if (!links.length) {
+    throw new Error("Не нашёл объявлений на этой странице. Проверьте, что это ссылка на профиль автора");
+  }
+  const failed = [];
+  let done = 0;
+  const results = new Array(links.length);
+  await mapPool(links, CONCURRENCY, async (link, i) => {
+    try {
+      results[i] = parseAd(await fetchHtml(link));
+    } catch (e) {
+      failed.push(link);
+    }
+    setStatus(`Читаю объявления: ${++done} из ${links.length}`);
+  });
+  collected = results.filter(Boolean);
+  showPreview(collected.slice(0, 10).map((a) => [a.title, a.price]));
+  let msg = `${cancelled ? "Остановлено. " : "Готово. "}Собрано ${collected.length} из ${links.length}`;
+  if (failed.length) msg += `\nНе загрузились: ${failed.length}`;
+  setStatus(msg);
+  if (collected.length) $("save").classList.remove("hidden");
+}
+
 $("go").addEventListener("click", async () => {
   const url = $("url").value.trim();
-  if (!url) { $("status").textContent = "Вставьте ссылку"; return; }
+  if (!url) { setStatus("Вставьте ссылку"); return; }
+  cancelled = false;
   $("go").disabled = true;
-  $("status").textContent = "Загружаю объявление…";
+  $("cancel").classList.toggle("hidden", mode !== "author");
   try {
-    const resp = await fetch(`${WORKER_URL}?url=${encodeURIComponent(url)}`);
-    if (!resp.ok) throw new Error("Ответ " + resp.status);
-    const html = await resp.text();
-    const rows = parseAd(html, url);
-    showPreview(rows);
-    downloadXlsx(rows);
-    $("status").textContent = "Готово, файл ad.xlsx скачан";
+    if (mode === "one") await runOne(url); else await runAuthor(url);
   } catch (e) {
-    $("status").textContent = "Ошибка: " + e.message;
+    setStatus("Ошибка: " + e.message);
   } finally {
     $("go").disabled = false;
+    $("cancel").classList.add("hidden");
   }
 });
 
@@ -131,4 +308,3 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
 </body>
 </html>
-
