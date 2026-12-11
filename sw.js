@@ -1,4 +1,4 @@
-const CACHE = "olx-excel-v2";
+const CACHE = "olx-excel-v3";
 const FILES = ["./", "./index.html", "./manifest.json"];
 
 self.addEventListener("install", (e) => {

@@ -1,67 +1,235 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="uk">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Объявления в Excel</title>
+<title>Оголошення в Excel</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#1e293b">
+<meta name="theme-color" content="#0b1020">
 <style>
-  body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0;
-         margin: 0; padding: 24px; display: flex; justify-content: center; }
-  .card { background: #1e293b; border-radius: 16px; padding: 24px;
-          width: 100%; max-width: 520px; }
-  h1 { margin-top: 0; font-size: 22px; }
-  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
-  .tab { margin: 0; flex: 1; background: #0f172a; border: 1px solid #475569; color: #94a3b8; }
-  .tab.active { background: #3b82f6; border-color: #3b82f6; color: white; }
-  input { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 8px;
-          border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 16px; }
-  button { margin-top: 12px; width: 100%; padding: 12px; border: 0; border-radius: 8px;
-           background: #3b82f6; color: white; font-size: 16px; cursor: pointer; }
-  button:disabled { opacity: .5; }
-  button.secondary { background: #475569; }
-  button.hidden, .hidden { display: none; }
-  #status { margin-top: 12px; min-height: 20px; font-size: 14px; color: #94a3b8; white-space: pre-line; }
-  table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 14px; }
-  td { border-top: 1px solid #334155; padding: 6px 4px; vertical-align: top; }
-  #preview td:first-child { width: 35%; color: #94a3b8; }
+  :root { --accent: #6366f1; --accent2: #22d3ee; --bg: #0b1020; --glass: rgba(24, 31, 58, .72);
+          --line: rgba(148, 163, 184, .22); --text: #e2e8f0; --muted: #94a3b8; }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text);
+         background: radial-gradient(1200px 700px at 15% -10%, #312e81 0%, transparent 60%),
+                     radial-gradient(900px 600px at 100% 110%, #0e7490 0%, transparent 55%), var(--bg);
+         background-attachment: fixed; overflow-x: hidden; }
+
+  /* 3D-фон: плавающие вращающиеся кубы */
+  #scene { position: fixed; inset: 0; perspective: 900px; pointer-events: none; overflow: hidden; z-index: 0; }
+  .cube { position: absolute; width: var(--s); height: var(--s); transform-style: preserve-3d;
+          animation: spin var(--d) linear infinite, float calc(var(--d) * .6) ease-in-out infinite alternate;
+          animation-delay: var(--dl); opacity: .55; }
+  .cube i { position: absolute; inset: 0; border: 1px solid rgba(165, 180, 252, .55);
+            background: linear-gradient(135deg, rgba(99, 102, 241, .22), rgba(34, 211, 238, .12)); }
+  .cube i:nth-child(1) { transform: rotateY(0deg)   translateZ(calc(var(--s) / 2)); }
+  .cube i:nth-child(2) { transform: rotateY(90deg)  translateZ(calc(var(--s) / 2)); }
+  .cube i:nth-child(3) { transform: rotateY(180deg) translateZ(calc(var(--s) / 2)); }
+  .cube i:nth-child(4) { transform: rotateY(-90deg) translateZ(calc(var(--s) / 2)); }
+  .cube i:nth-child(5) { transform: rotateX(90deg)  translateZ(calc(var(--s) / 2)); }
+  .cube i:nth-child(6) { transform: rotateX(-90deg) translateZ(calc(var(--s) / 2)); }
+  @keyframes spin { from { transform: rotateX(0) rotateY(0) rotateZ(0); }
+                    to   { transform: rotateX(360deg) rotateY(360deg) rotateZ(180deg); } }
+  @keyframes float { from { margin-top: -18px; } to { margin-top: 18px; } }
+
+  .stage { position: relative; z-index: 1; min-height: 100vh; padding: 24px 16px 32px;
+           display: flex; justify-content: center; align-items: flex-start; perspective: 1200px; }
+  .card { width: 100%; max-width: 560px; padding: 24px; border-radius: 22px;
+          background: var(--glass); border: 1px solid var(--line);
+          backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+          box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .06);
+          transform-style: preserve-3d; transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+          transition: transform .15s ease-out; animation: enter .8s cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes enter { from { opacity: 0; transform: translateY(40px) rotateX(18deg) scale(.96); } }
+
+  .top { display: flex; align-items: center; gap: 12px; transform: translateZ(30px); }
+  .logo { width: 26px; height: 26px; perspective: 200px; flex: none; margin: 0 6px; }
+  .logo .cube { position: relative; --s: 22px; --d: 9s; --dl: 0s; opacity: 1; animation: spin var(--d) linear infinite; }
+  h1 { margin: 0; font-size: 21px; flex: 1; letter-spacing: .2px; }
+  .lang { display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .lang button { margin: 0; width: auto; padding: 6px 12px; font-size: 13px; background: transparent;
+                 color: var(--muted); border-radius: 0; }
+  .lang button.on { background: var(--accent); color: #fff; }
+
+  .tabs { display: flex; gap: 8px; margin: 18px 0 12px; transform: translateZ(18px); }
+  button { font: inherit; border: 0; cursor: pointer; transition: transform .2s, box-shadow .2s, opacity .2s; }
+  .tab { flex: 1; padding: 10px 8px; border-radius: 12px; background: rgba(15, 23, 42, .7);
+         border: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  .tab.on { background: linear-gradient(135deg, var(--accent), #8b5cf6); color: #fff; border-color: transparent;
+            box-shadow: 0 10px 24px -10px var(--accent); }
+  input { width: 100%; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line);
+          background: rgba(8, 12, 28, .8); color: var(--text); font-size: 16px; outline: none;
+          transform: translateZ(14px); transition: border-color .2s, box-shadow .2s; }
+  input:focus { border-color: var(--accent2); box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
+  .hint { margin-top: 8px; font-size: 12.5px; color: var(--muted); min-height: 16px; }
+
+  .primary, .secondary { width: 100%; margin-top: 12px; padding: 13px; border-radius: 12px; font-size: 16px;
+                         color: #fff; transform: translateZ(20px); }
+  .primary { background: linear-gradient(135deg, var(--accent), var(--accent2));
+             box-shadow: 0 14px 28px -12px var(--accent); }
+  .secondary { background: #475569; }
+  .primary:hover:not(:disabled) { transform: translateZ(34px) translateY(-2px); box-shadow: 0 20px 34px -12px var(--accent); }
+  .primary:active:not(:disabled) { transform: translateZ(10px) scale(.98); }
+  button:disabled { opacity: .5; cursor: default; }
+  .hidden { display: none !important; }
+
+  #bar { height: 4px; border-radius: 4px; margin-top: 14px; background: rgba(148, 163, 184, .15); overflow: hidden; }
+  #bar b { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2));
+           transition: width .25s; }
+  #bar.busy b { background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: 0 0; } }
+  #status { margin-top: 10px; min-height: 20px; font-size: 14px; color: var(--muted); white-space: pre-line; }
+  table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 14px; }
+  td { border-top: 1px solid rgba(51, 65, 85, .8); padding: 7px 4px; vertical-align: top; word-break: break-word; }
+  #preview td:first-child { color: var(--muted); }
+  tr { animation: row .4s both; }
+  @keyframes row { from { opacity: 0; transform: translateX(-12px); } }
+
+  .foot { display: flex; gap: 10px; margin-top: 20px; transform: translateZ(16px); }
+  .foot button { flex: 1; padding: 11px 8px; border-radius: 12px; font-size: 14px; color: #fff; }
+  .support { background: linear-gradient(135deg, #ec4899, #f97316); box-shadow: 0 12px 24px -12px #ec4899; }
+  .feedback { background: transparent; border: 1px solid var(--line); color: var(--text); }
+  .foot button:hover { transform: translateZ(28px) translateY(-2px); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cube, .card, tr, #bar b { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
-<div class="card">
-  <h1>Объявления OLX в Excel</h1>
-  <div class="tabs">
-    <button class="tab active" id="tab-one">Одно объявление</button>
-    <button class="tab" id="tab-author">Все объявления автора</button>
+<div id="scene" aria-hidden="true"></div>
+<div class="stage" id="stage">
+  <div class="card" id="card">
+    <div class="top">
+      <div class="logo" aria-hidden="true"><div class="cube"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <h1 data-i18n="title">Оголошення в Excel</h1>
+      <div class="lang">
+        <button id="lang-uk" type="button">UA</button>
+        <button id="lang-en" type="button">EN</button>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab on" id="tab-one" type="button" data-i18n="tabOne"></button>
+      <button class="tab" id="tab-author" type="button" data-i18n="tabAuthor"></button>
+    </div>
+    <input id="url" inputmode="url" autocomplete="off">
+    <div class="hint" id="hint"></div>
+
+    <button class="primary" id="go" type="button"></button>
+    <button class="secondary hidden" id="cancel" type="button" data-i18n="stop"></button>
+    <button class="primary hidden" id="save" type="button" data-i18n="save"></button>
+
+    <div id="bar"><b></b></div>
+    <div id="status"></div>
+    <table id="preview"></table>
+
+    <div class="foot">
+      <button class="support" id="support" type="button">♥ <span data-i18n="support"></span></button>
+      <button class="feedback" id="feedback" type="button">✉ <span data-i18n="feedback"></span></button>
+    </div>
   </div>
-  <input id="url" placeholder="Вставьте ссылку на объявление OLX">
-  <button id="go">Скачать Excel</button>
-  <button id="cancel" class="secondary hidden">Остановить</button>
-  <button id="save" class="hidden">Скачать Excel</button>
-  <div id="status"></div>
-  <table id="preview"></table>
 </div>
 
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script>
 const WORKER_URL = "https://ogolosha.1d3ddd.workers.dev/";
-const MAX_PAGES = 30;      // максимум страниц списка у автора
-const CONCURRENCY = 3;     // сколько объявлений грузим одновременно
-const CELL_LIMIT = 32000;  // лимит Excel на ячейку — 32767 символов
+// Впишіть свої посилання: донат (monobank, Buy Me a Coffee тощо) і зворотний зв'язок (t.me/..., mailto:...)
+const SUPPORT_URL = "";
+const FEEDBACK_URL = "";
+
+const MAX_PAGES = 30;       // максимум сторінок списку в автора
+const MAX_CANDIDATES = 300; // максимум посилань, які перевіряємо на сайтах, окрім OLX
+const CONCURRENCY = 3;      // скільки оголошень вантажимо одночасно
+const CELL_LIMIT = 32000;   // ліміт Excel на комірку — 32767 символів
+
+/* ---------- переклади ---------- */
+
+const I18N = {
+  uk: {
+    title: "Оголошення в Excel",
+    tabOne: "Одне оголошення", tabAuthor: "Усі оголошення автора",
+    phOne: "Вставте посилання на оголошення", phAuthor: "Вставте посилання на сторінку автора",
+    hintOne: "", hintAuthor: "OLX — повна підтримка. Інші сайти — пробний режим.",
+    goOne: "Завантажити Excel", goAuthor: "Зібрати всі оголошення",
+    stop: "Зупинити", save: "Завантажити Excel",
+    support: "Підтримати проєкт", feedback: "Зворотний зв'язок",
+    fTitle: "Заголовок", fCategory: "Категорія", fPrice: "Ціна", fText: "Текст", fImages: "Зображення",
+    fieldCol: "Поле", valueCol: "Значення", sheetOne: "Оголошення", sheetMany: "Оголошення",
+    enterUrl: "Вставте посилання", badUrl: "Некоректне посилання",
+    loadingOne: "Завантажую оголошення…", doneOne: "Готово, файл ad.xlsx завантажено",
+    searching: (p, n) => `Шукаю оголошення автора: сторінка ${p}, знайдено ${n}`,
+    pageFail: (p) => `Сторінка ${p} не завантажилась, продовжую з тим, що є`,
+    reading: (d, n) => `Читаю оголошення: ${d} з ${n}`,
+    doneMany: (stopped, c, n) => `${stopped ? "Зупинено. " : "Готово. "}Зібрано ${c} з ${n}`,
+    failedN: (n) => `Не завантажились: ${n}`,
+    skippedN: (n) => `Пропущено (не схоже на оголошення): ${n}`,
+    noAds: "Не знайшов оголошень на цій сторінці. Перевірте, що це посилання на сторінку автора",
+    stopping: "Зупиняю…", noLink: "Посилання ще не налаштоване (SUPPORT_URL / FEEDBACK_URL в index.html)",
+    err: (m) => `Помилка: ${m}`, resp: (c) => `Відповідь ${c}`,
+  },
+  en: {
+    title: "Ads to Excel",
+    tabOne: "Single ad", tabAuthor: "All ads by author",
+    phOne: "Paste the ad link", phAuthor: "Paste the author's page link",
+    hintOne: "", hintAuthor: "OLX is fully supported. Other sites are in trial mode.",
+    goOne: "Download Excel", goAuthor: "Collect all ads",
+    stop: "Stop", save: "Download Excel",
+    support: "Support the project", feedback: "Feedback",
+    fTitle: "Title", fCategory: "Category", fPrice: "Price", fText: "Text", fImages: "Images",
+    fieldCol: "Field", valueCol: "Value", sheetOne: "Ad", sheetMany: "Ads",
+    enterUrl: "Paste a link", badUrl: "Invalid link",
+    loadingOne: "Loading the ad…", doneOne: "Done, ad.xlsx downloaded",
+    searching: (p, n) => `Looking for the author's ads: page ${p}, found ${n}`,
+    pageFail: (p) => `Page ${p} failed to load, continuing with what we have`,
+    reading: (d, n) => `Reading ads: ${d} of ${n}`,
+    doneMany: (stopped, c, n) => `${stopped ? "Stopped. " : "Done. "}Collected ${c} of ${n}`,
+    failedN: (n) => `Failed to load: ${n}`,
+    skippedN: (n) => `Skipped (do not look like ads): ${n}`,
+    noAds: "No ads found on this page. Make sure it is a link to the author's page",
+    stopping: "Stopping…", noLink: "Link is not set yet (SUPPORT_URL / FEEDBACK_URL in index.html)",
+    err: (m) => `Error: ${m}`, resp: (c) => `Response ${c}`,
+  },
+};
 
 const $ = (id) => document.getElementById(id);
+let lang = "uk";
 let mode = "one";
 let cancelled = false;
 let collected = [];
+const t = (key, ...args) => {
+  const v = I18N[lang][key];
+  return typeof v === "function" ? v(...args) : v;
+};
 
-/* ---------- сеть ---------- */
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = t("title");
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  $("lang-uk").classList.toggle("on", lang === "uk");
+  $("lang-en").classList.toggle("on", lang === "en");
+  $("url").placeholder = t(mode === "one" ? "phOne" : "phAuthor");
+  $("hint").textContent = t(mode === "one" ? "hintOne" : "hintAuthor");
+  $("go").textContent = t(mode === "one" ? "goOne" : "goAuthor");
+}
+function setLang(l) {
+  lang = l;
+  try { localStorage.setItem("lang", l); } catch (e) {}
+  applyLang();
+}
+try {
+  const saved = localStorage.getItem("lang");
+  lang = saved || (/^(uk|ru)/i.test(navigator.language || "") ? "uk" : "en");
+} catch (e) {}
+
+/* ---------- мережа ---------- */
 
 async function fetchHtml(url, retries = 1) {
   for (let attempt = 0; ; attempt++) {
     try {
       const resp = await fetch(`${WORKER_URL}?url=${encodeURIComponent(url)}`);
-      if (!resp.ok) throw new Error("Ответ " + resp.status);
+      if (!resp.ok) throw new Error(t("resp", resp.status));
       return await resp.text();
     } catch (e) {
       if (attempt >= retries) throw e;
@@ -70,7 +238,7 @@ async function fetchHtml(url, retries = 1) {
   }
 }
 
-/* ---------- разбор одного объявления ---------- */
+/* ---------- розбір одного оголошення ---------- */
 
 function textOf(doc, selector) {
   const el = doc.querySelector(selector);
@@ -100,7 +268,8 @@ function findCategory(doc, title) {
   }
   if (!crumbs.length) {
     crumbs = [...doc.querySelectorAll(
-      '[data-testid="breadcrumbs"] a, [data-cy="breadcrumbs"] a, nav[aria-label*="read" i] a'
+      '[data-testid="breadcrumbs"] a, [data-cy="breadcrumbs"] a, nav[aria-label*="read" i] a, ' +
+      '[class*="readcrumb"] a, [itemtype*="BreadcrumbList"] [itemprop="name"]'
     )].map((a) => a.textContent);
   }
   return crumbs
@@ -112,7 +281,7 @@ function findCategory(doc, title) {
 function parseAd(html) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const meta = (p) => {
-    const m = doc.querySelector(`meta[property="${p}"]`);
+    const m = doc.querySelector(`meta[property="${p}"], meta[name="${p}"]`);
     return m ? m.content : "";
   };
   const ld = ldItems(doc).find((i) => i["@type"] === "Product" || i["@type"] === "Offer") || {};
@@ -120,9 +289,17 @@ function parseAd(html) {
   const o = offers && typeof offers === "object" ? offers : {};
 
   const title = ld.name || textOf(doc, '[data-cy="ad_title"], h4, h1') || meta("og:title");
-  const price = (o.price
-    ? `${o.price} ${o.priceCurrency || ""}`.trim()
-    : textOf(doc, '[data-testid="ad-price-container"]'));
+  let price = o.price ? `${o.price} ${o.priceCurrency || ""}`.trim() : "";
+  if (!price) price = textOf(doc, '[data-testid="ad-price-container"]');
+  if (!price) {
+    const amount = meta("product:price:amount") || meta("og:price:amount");
+    const cur = meta("product:price:currency") || meta("og:price:currency");
+    if (amount) price = `${amount} ${cur}`.trim();
+  }
+  if (!price) {
+    const ip = doc.querySelector('[itemprop="price"]');
+    if (ip) price = (ip.getAttribute("content") || ip.textContent || "").trim();
+  }
   const text = ld.description || textOf(doc, '[data-cy="ad_description"]') || meta("og:description");
 
   let images = ld.image || [];
@@ -131,24 +308,25 @@ function parseAd(html) {
   if (!images.filter(Boolean).length && meta("og:image")) images = [meta("og:image")];
   images = [...new Set(images.filter(Boolean))];
 
-  return { title, category: findCategory(doc, title), price, text, images };
+  return { title, category: findCategory(doc, title), price, text, images, looksLikeAd: !!(ld.name || price) };
 }
 
 const FIELDS = [
-  ["Заголовок", (a) => a.title],
-  ["Категория", (a) => a.category],
-  ["Цена", (a) => a.price],
-  ["Текст", (a) => a.text],
-  ["Картинки", (a) => a.images.join("\n")],
+  ["fTitle", (a) => a.title],
+  ["fCategory", (a) => a.category],
+  ["fPrice", (a) => a.price],
+  ["fText", (a) => a.text],
+  ["fImages", (a) => a.images.join("\n")],
 ];
 const cut = (s) => String(s || "").slice(0, CELL_LIMIT);
 
-/* ---------- страница автора ---------- */
+/* ---------- сторінка автора ---------- */
 
-// Достаём ссылки вида ...-IDxxxx.html из всего HTML (и из разметки, и из встроенного JSON)
-function extractAdLinks(html, baseUrl) {
+const isOlx = (host) => /(^|\.)olx\./i.test(host);
+
+// OLX: шукаємо посилання виду ...-IDxxxx.html в усьому HTML (і в розмітці, і у вбудованому JSON)
+function extractOlxLinks(html, base) {
   const clean = html.replace(/\\u002F/gi, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&");
-  const base = new URL(baseUrl);
   const found = new Map();
   for (const m of clean.matchAll(/[^\s"'<>()\\]*?-ID([A-Za-z0-9]+)\.html/g)) {
     try {
@@ -159,6 +337,29 @@ function extractAdLinks(html, baseUrl) {
     } catch (e) {}
   }
   return found;
+}
+
+// Інші сайти: усі внутрішні посилання, схожі на картки (у шляху є цифри), без службових розділів.
+// Чи це справді оголошення, перевіряємо вже після завантаження сторінки.
+const SKIP_PATH = /\/(user|users|profile|profiles|seller|author|shop|category|categories|cat|login|register|search|page|contacts?|about)(\/|$)/i;
+function extractGenericLinks(html, base) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const found = new Map();
+  for (const a of doc.querySelectorAll("a[href]")) {
+    let u;
+    try { u = new URL(a.getAttribute("href"), base); } catch (e) { continue; }
+    if (!/^https?:$/.test(u.protocol) || u.hostname !== base.hostname) continue;
+    u.hash = ""; u.search = "";
+    if (u.pathname.length < 2 || u.pathname === base.pathname) continue;
+    if (!/\d/.test(u.pathname) || SKIP_PATH.test(u.pathname)) continue;
+    if (!found.has(u.pathname)) found.set(u.pathname, u.toString());
+  }
+  return found;
+}
+
+function extractAdLinks(html, baseUrl) {
+  const base = new URL(baseUrl);
+  return isOlx(base.hostname) ? extractOlxLinks(html, base) : extractGenericLinks(html, base);
 }
 
 function pageUrl(base, n) {
@@ -175,17 +376,18 @@ async function collectAdLinks(profileUrl, setStatus) {
       html = await fetchHtml(pageUrl(profileUrl, p));
     } catch (e) {
       if (p === 1) throw e;
-      setStatus(`Страница ${p} не загрузилась, продолжаю с тем, что есть`);
+      setStatus(t("pageFail", p));
       break;
     }
     let added = 0;
     for (const [id, u] of extractAdLinks(html, profileUrl)) {
       if (!found.has(id)) { found.set(id, u); added++; }
     }
-    setStatus(`Ищу объявления автора: страница ${p}, найдено ${found.size}`);
+    setStatus(t("searching", p, found.size));
     if (!added) break;
+    if (!isOlx(new URL(profileUrl).hostname) && found.size >= MAX_CANDIDATES) break;
   }
-  return [...found.values()];
+  return [...found.values()].slice(0, isOlx(new URL(profileUrl).hostname) ? undefined : MAX_CANDIDATES);
 }
 
 async function mapPool(items, limit, fn) {
@@ -196,7 +398,7 @@ async function mapPool(items, limit, fn) {
   await Promise.all(Array.from({ length: limit }, run));
 }
 
-/* ---------- Excel и интерфейс ---------- */
+/* ---------- Excel та інтерфейс ---------- */
 
 function showPreview(rows) {
   const table = $("preview");
@@ -213,97 +415,138 @@ function showPreview(rows) {
 }
 
 function saveOne(ad) {
-  const rows = FIELDS.map(([name, get]) => [name, cut(get(ad))]);
-  const sheet = XLSX.utils.aoa_to_sheet([["Поле", "Значение"], ...rows]);
+  const rows = FIELDS.map(([key, get]) => [t(key), cut(get(ad))]);
+  const sheet = XLSX.utils.aoa_to_sheet([[t("fieldCol"), t("valueCol")], ...rows]);
   sheet["!cols"] = [{ wch: 25 }, { wch: 100 }];
   const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, sheet, "Объявление");
+  XLSX.utils.book_append_sheet(book, sheet, t("sheetOne"));
   XLSX.writeFile(book, "ad.xlsx");
 }
 
 function saveMany(ads) {
   const sheet = XLSX.utils.aoa_to_sheet([
-    FIELDS.map(([name]) => name),
+    FIELDS.map(([key]) => t(key)),
     ...ads.map((ad) => FIELDS.map(([, get]) => cut(get(ad)))),
   ]);
   sheet["!cols"] = [{ wch: 40 }, { wch: 30 }, { wch: 15 }, { wch: 80 }, { wch: 60 }];
   const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, sheet, "Объявления");
+  XLSX.utils.book_append_sheet(book, sheet, t("sheetMany"));
   XLSX.writeFile(book, `ads_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
+const setStatus = (text) => { $("status").textContent = text; };
+const setBar = (done, total) => { $("bar").firstElementChild.style.width = total ? `${Math.round((done / total) * 100)}%` : "0"; };
+
 function setMode(m) {
   mode = m;
-  $("tab-one").classList.toggle("active", m === "one");
-  $("tab-author").classList.toggle("active", m === "author");
-  $("url").placeholder = m === "one"
-    ? "Вставьте ссылку на объявление OLX"
-    : "Вставьте ссылку на страницу автора OLX";
-  $("go").textContent = m === "one" ? "Скачать Excel" : "Собрать все объявления";
+  $("tab-one").classList.toggle("on", m === "one");
+  $("tab-author").classList.toggle("on", m === "author");
   $("save").classList.add("hidden");
   $("preview").innerHTML = "";
-  $("status").textContent = "";
+  setStatus(""); setBar(0, 0);
+  applyLang();
 }
-$("tab-one").addEventListener("click", () => setMode("one"));
-$("tab-author").addEventListener("click", () => setMode("author"));
-$("cancel").addEventListener("click", () => { cancelled = true; $("status").textContent = "Останавливаю…"; });
-$("save").addEventListener("click", () => collected.length && saveMany(collected));
-
-const setStatus = (t) => { $("status").textContent = t; };
 
 async function runOne(url) {
-  setStatus("Загружаю объявление…");
+  setStatus(t("loadingOne"));
+  $("bar").classList.add("busy");
   const ad = parseAd(await fetchHtml(url));
-  showPreview(FIELDS.map(([name, get]) => [name, get(ad)]));
+  showPreview(FIELDS.map(([key, get]) => [t(key), get(ad)]));
   saveOne(ad);
-  setStatus("Готово, файл ad.xlsx скачан");
+  setBar(1, 1);
+  setStatus(t("doneOne"));
 }
 
 async function runAuthor(url) {
-  if (!/(^|\.)olx\./i.test(new URL(url).hostname)) {
-    throw new Error("Сбор со страницы автора пока работает только для OLX");
-  }
   collected = [];
   $("save").classList.add("hidden");
+  $("bar").classList.add("busy");
+  const strict = !isOlx(new URL(url).hostname);
   const links = await collectAdLinks(url, setStatus);
-  if (!links.length) {
-    throw new Error("Не нашёл объявлений на этой странице. Проверьте, что это ссылка на профиль автора");
-  }
+  if (!links.length) throw new Error(t("noAds"));
+
   const failed = [];
-  let done = 0;
+  let skipped = 0, done = 0;
   const results = new Array(links.length);
   await mapPool(links, CONCURRENCY, async (link, i) => {
     try {
-      results[i] = parseAd(await fetchHtml(link));
+      const ad = parseAd(await fetchHtml(link));
+      if (ad.title && (!strict || ad.looksLikeAd)) results[i] = ad; else skipped++;
     } catch (e) {
       failed.push(link);
     }
-    setStatus(`Читаю объявления: ${++done} из ${links.length}`);
+    setStatus(t("reading", ++done, links.length));
+    setBar(done, links.length);
   });
+
   collected = results.filter(Boolean);
   showPreview(collected.slice(0, 10).map((a) => [a.title, a.price]));
-  let msg = `${cancelled ? "Остановлено. " : "Готово. "}Собрано ${collected.length} из ${links.length}`;
-  if (failed.length) msg += `\nНе загрузились: ${failed.length}`;
+  let msg = t("doneMany", cancelled, collected.length, links.length);
+  if (failed.length) msg += `\n${t("failedN", failed.length)}`;
+  if (skipped) msg += `\n${t("skippedN", skipped)}`;
   setStatus(msg);
   if (collected.length) $("save").classList.remove("hidden");
 }
 
 $("go").addEventListener("click", async () => {
   const url = $("url").value.trim();
-  if (!url) { setStatus("Вставьте ссылку"); return; }
+  if (!url) { setStatus(t("enterUrl")); return; }
+  try { new URL(url); } catch (e) { setStatus(t("badUrl")); return; }
   cancelled = false;
+  setBar(0, 0);
   $("go").disabled = true;
   $("cancel").classList.toggle("hidden", mode !== "author");
   try {
     if (mode === "one") await runOne(url); else await runAuthor(url);
   } catch (e) {
-    setStatus("Ошибка: " + e.message);
+    setStatus(t("err", e.message));
   } finally {
     $("go").disabled = false;
+    $("bar").classList.remove("busy");
     $("cancel").classList.add("hidden");
   }
 });
 
+$("tab-one").addEventListener("click", () => setMode("one"));
+$("tab-author").addEventListener("click", () => setMode("author"));
+$("lang-uk").addEventListener("click", () => setLang("uk"));
+$("lang-en").addEventListener("click", () => setLang("en"));
+$("cancel").addEventListener("click", () => { cancelled = true; setStatus(t("stopping")); });
+$("save").addEventListener("click", () => collected.length && saveMany(collected));
+const openLink = (u) => (u ? window.open(u, "_blank", "noopener") : setStatus(t("noLink")));
+$("support").addEventListener("click", () => openLink(SUPPORT_URL));
+$("feedback").addEventListener("click", () => openLink(FEEDBACK_URL));
+
+/* ---------- 3D: куби на фоні та нахил картки ---------- */
+
+const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+if (!reduceMotion) {
+  const scene = $("scene");
+  for (let i = 0; i < 8; i++) {
+    const c = document.createElement("div");
+    c.className = "cube";
+    c.style.cssText =
+      `--s:${26 + Math.random() * 48}px;--d:${14 + Math.random() * 18}s;--dl:${-Math.random() * 20}s;` +
+      `left:${Math.random() * 92}%;top:${Math.random() * 88}%`;
+    c.innerHTML = "<i></i>".repeat(6);
+    scene.append(c);
+  }
+  const card = $("card");
+  $("stage").addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const r = card.getBoundingClientRect();
+    const x = (e.clientX - (r.left + r.width / 2)) / window.innerWidth;
+    const y = (e.clientY - (r.top + r.height / 2)) / window.innerHeight;
+    card.style.setProperty("--ry", `${(x * 14).toFixed(2)}deg`);
+    card.style.setProperty("--rx", `${(-y * 14).toFixed(2)}deg`);
+  });
+  $("stage").addEventListener("pointerleave", () => {
+    card.style.setProperty("--rx", "0deg");
+    card.style.setProperty("--ry", "0deg");
+  });
+}
+
+applyLang();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
 </body>
