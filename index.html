@@ -62,6 +62,8 @@
           background: rgba(8, 12, 28, .8); color: var(--text); font-size: 16px; outline: none;
           transform: translateZ(14px); transition: border-color .2s, box-shadow .2s; }
   input:focus { border-color: var(--accent2); box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
+  .limit { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14px; color: var(--muted); }
+  .limit input { width: 110px; padding: 8px 10px; transform: none; }
   .hint { margin-top: 8px; font-size: 12.5px; color: var(--muted); min-height: 16px; }
 
   .primary, .secondary { width: 100%; margin-top: 12px; padding: 13px; border-radius: 12px; font-size: 16px;
@@ -116,6 +118,7 @@
     </div>
     <input id="url" inputmode="url" autocomplete="off">
     <div class="hint" id="hint"></div>
+    <label class="limit hidden" id="limit-row"><span data-i18n="limit"></span> <input id="limit" type="number" min="1" max="2000" value="100" inputmode="numeric"></label>
 
     <button class="primary" id="go" type="button"></button>
     <button class="secondary hidden" id="cancel" type="button" data-i18n="stop"></button>
@@ -139,8 +142,7 @@ const WORKER_URL = "https://ogolosha.1d3ddd.workers.dev/";
 const SUPPORT_URL = "";
 const FEEDBACK_URL = "";
 
-const MAX_PAGES = 30;       // максимум сторінок списку в автора
-const MAX_CANDIDATES = 300; // максимум посилань, які перевіряємо на сайтах, окрім OLX
+const MAX_PAGES = 100;      // страховка: максимум сторінок списку в автора
 const CONCURRENCY = 3;      // скільки оголошень вантажимо одночасно
 const CELL_LIMIT = 32000;   // ліміт Excel на комірку — 32767 символів
 
@@ -151,7 +153,8 @@ const I18N = {
     title: "Оголошення в Excel",
     tabOne: "Одне оголошення", tabAuthor: "Усі оголошення автора",
     phOne: "Вставте посилання на оголошення", phAuthor: "Вставте посилання на сторінку автора",
-    hintOne: "", hintAuthor: "OLX — повна підтримка. Інші сайти — пробний режим.",
+    hintOne: "", hintAuthor: "OLX і Allmart — підтримуються. Інші сайти — пробний режим.",
+    limit: "Максимум оголошень",
     goOne: "Завантажити Excel", goAuthor: "Зібрати всі оголошення",
     stop: "Зупинити", save: "Завантажити Excel",
     support: "Підтримати проєкт", feedback: "Зворотний зв'язок",
@@ -173,7 +176,8 @@ const I18N = {
     title: "Ads to Excel",
     tabOne: "Single ad", tabAuthor: "All ads by author",
     phOne: "Paste the ad link", phAuthor: "Paste the author's page link",
-    hintOne: "", hintAuthor: "OLX is fully supported. Other sites are in trial mode.",
+    hintOne: "", hintAuthor: "OLX and Allmart are supported. Other sites are in trial mode.",
+    limit: "Max ads",
     goOne: "Download Excel", goAuthor: "Collect all ads",
     stop: "Stop", save: "Download Excel",
     support: "Support the project", feedback: "Feedback",
@@ -278,8 +282,13 @@ function findCategory(doc, title) {
     .join(" > ");
 }
 
-function parseAd(html) {
+function parseAd(html, url) {
   const doc = new DOMParser().parseFromString(html, "text/html");
+  if (url && isAllmart(new URL(url).hostname)) return parseAllmart(doc);
+  return parseGeneric(doc);
+}
+
+function parseGeneric(doc) {
   const meta = (p) => {
     const m = doc.querySelector(`meta[property="${p}"], meta[name="${p}"]`);
     return m ? m.content : "";
@@ -309,6 +318,87 @@ function parseAd(html) {
   images = [...new Set(images.filter(Boolean))];
 
   return { title, category: findCategory(doc, title), price, text, images, looksLikeAd: !!(ld.name || price) };
+}
+
+
+/* ---------- Allmart (allmart.ua) ---------- */
+
+const isAllmart = (host) => /(^|\.)allmart\.ua$/i.test(host);
+const SERVICE_LABELS = new Set(["Опис", "Характеристики", "Комплект"]);
+
+function textLines(el) {
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const out = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (/^(script|style|noscript)$/i.test(n.parentElement ? n.parentElement.tagName : "")) continue;
+    const s = n.nodeValue.replace(/\s+/g, " ").trim();
+    if (s) out.push(s);
+  }
+  return out;
+}
+
+function allmartCategory(doc) {
+  // «хлібні крихти»: ланцюжок посилань на розділи виду /назва/c619 поруч із посиланням «Оголошення»
+  for (const root of doc.querySelectorAll('a[href$="/ads-all/c1"]')) {
+    let box = root.parentElement;
+    for (let up = 0; box && up < 4; up++, box = box.parentElement) {
+      const cats = [...box.querySelectorAll("a[href]")].filter((a) => {
+        const h = a.getAttribute("href").split("?")[0];
+        return /\/c\d+\/?$/.test(h) && !/ads-all/.test(h);
+      });
+      if (cats.length) return [...new Set(cats.map((a) => a.textContent.trim()).filter(Boolean))].join(" > ");
+    }
+  }
+  return "";
+}
+
+function allmartImages(doc) {
+  const byId = new Map();
+  const add = (src) => {
+    if (!src || !/\/allmart\/ads\//.test(src)) return;
+    const key = (src.match(/(\d+)\.\w+(?:\?.*)?$/) || [])[1] || src;
+    byId.set(key, src.replace(/\/[a-z]+:(\d+\.\w+)/i, "/large:$1")); // беремо велику версію
+  };
+  doc.querySelectorAll("img").forEach((i) =>
+    ["src", "data-src", "data-lazy-src"].forEach((a) => add(i.getAttribute(a))));
+  const og = doc.querySelector('meta[property="og:image"]');
+  if (og) add(og.content);
+  return [...byId.values()];
+}
+
+function allmartText(doc) {
+  const own = doc.querySelector('[itemprop="description"], [class*="description" i]');
+  if (own && own.textContent.trim().length > 3) return textLines(own).join("\n");
+  // Інакше знаходимо смужку вкладок «Опис / Характеристики / Комплект» і беремо вміст блоку, що йде одразу після неї
+  const label = [...doc.querySelectorAll("body *")].find((el) => !el.children.length && el.textContent.trim() === "Опис");
+  if (!label) return "";
+  const onlyLabels = (el) => textLines(el).every((l) => SERVICE_LABELS.has(l));
+  let bar = label;
+  while (bar.parentElement && bar.parentElement !== doc.body && onlyLabels(bar.parentElement)) bar = bar.parentElement;
+  for (let sib = bar.nextElementSibling; sib; sib = sib.nextElementSibling) {
+    const lines = textLines(sib).filter((l) => !SERVICE_LABELS.has(l));
+    if (lines.length) return lines.join("\n");
+  }
+  return "";
+}
+
+function parseAllmart(doc) {
+  const h1 = doc.querySelector("h1");
+  const title = (h1 ? h1.textContent : "").replace(/\s+/g, " ")
+    .replace(/^Продається\s+/i, "").replace(/\s*Код:\s*\d+\s*$/i, "").trim();
+
+  let price = "";
+  for (const el of doc.querySelectorAll('h2, h3, [class*="price" i]')) {
+    const m = (el.textContent || "").replace(/[\s\u00a0]+/g, " ").trim().match(/^\d[\d ]*\s?грн\.?$/i);
+    if (m) { price = m[0]; break; }
+  }
+  if (!price) {
+    const m = (doc.body ? doc.body.textContent : "").replace(/[\s\u00a0]+/g, " ").match(/\d[\d ]{0,9}\s?грн/i);
+    if (m) price = m[0];
+  }
+  const images = allmartImages(doc);
+  const category = allmartCategory(doc) || findCategory(doc, title);
+  return { title, category, price, text: allmartText(doc), images, looksLikeAd: !!(title && price) };
 }
 
 const FIELDS = [
@@ -357,9 +447,25 @@ function extractGenericLinks(html, base) {
   return found;
 }
 
+function extractAllmartLinks(html, base) {
+  const clean = html.replace(/\\u002F/gi, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&");
+  const found = new Map();
+  for (const m of clean.matchAll(/(?:https?:\/\/[^\s"'<>()\\\/]*)?\/[^\s"'<>()\\\/]+\/i(\d+)(?=["'\s<>?#\\)]|$)/g)) {
+    try {
+      const u = new URL(m[0], base);
+      if (u.hostname !== base.hostname) continue;
+      u.search = ""; u.hash = "";
+      if (!found.has(m[1])) found.set(m[1], u.toString());
+    } catch (e) {}
+  }
+  return found;
+}
+
 function extractAdLinks(html, baseUrl) {
   const base = new URL(baseUrl);
-  return isOlx(base.hostname) ? extractOlxLinks(html, base) : extractGenericLinks(html, base);
+  if (isOlx(base.hostname)) return extractOlxLinks(html, base);
+  if (isAllmart(base.hostname)) return extractAllmartLinks(html, base);
+  return extractGenericLinks(html, base);
 }
 
 function pageUrl(base, n) {
@@ -368,7 +474,7 @@ function pageUrl(base, n) {
   return u.toString();
 }
 
-async function collectAdLinks(profileUrl, setStatus) {
+async function collectAdLinks(profileUrl, limit, setStatus) {
   const found = new Map();
   for (let p = 1; p <= MAX_PAGES && !cancelled; p++) {
     let html;
@@ -384,10 +490,9 @@ async function collectAdLinks(profileUrl, setStatus) {
       if (!found.has(id)) { found.set(id, u); added++; }
     }
     setStatus(t("searching", p, found.size));
-    if (!added) break;
-    if (!isOlx(new URL(profileUrl).hostname) && found.size >= MAX_CANDIDATES) break;
+    if (!added || found.size >= limit) break;
   }
-  return [...found.values()].slice(0, isOlx(new URL(profileUrl).hostname) ? undefined : MAX_CANDIDATES);
+  return [...found.values()].slice(0, limit);
 }
 
 async function mapPool(items, limit, fn) {
@@ -442,6 +547,7 @@ function setMode(m) {
   $("tab-one").classList.toggle("on", m === "one");
   $("tab-author").classList.toggle("on", m === "author");
   $("save").classList.add("hidden");
+  $("limit-row").classList.toggle("hidden", m !== "author");
   $("preview").innerHTML = "";
   setStatus(""); setBar(0, 0);
   applyLang();
@@ -450,7 +556,7 @@ function setMode(m) {
 async function runOne(url) {
   setStatus(t("loadingOne"));
   $("bar").classList.add("busy");
-  const ad = parseAd(await fetchHtml(url));
+  const ad = parseAd(await fetchHtml(url), url);
   showPreview(FIELDS.map(([key, get]) => [t(key), get(ad)]));
   saveOne(ad);
   setBar(1, 1);
@@ -461,8 +567,10 @@ async function runAuthor(url) {
   collected = [];
   $("save").classList.add("hidden");
   $("bar").classList.add("busy");
-  const strict = !isOlx(new URL(url).hostname);
-  const links = await collectAdLinks(url, setStatus);
+  const host = new URL(url).hostname;
+  const strict = !isOlx(host) && !isAllmart(host);
+  const limit = Math.max(1, Math.min(2000, parseInt($("limit").value, 10) || 100));
+  const links = await collectAdLinks(url, limit, setStatus);
   if (!links.length) throw new Error(t("noAds"));
 
   const failed = [];
@@ -470,7 +578,7 @@ async function runAuthor(url) {
   const results = new Array(links.length);
   await mapPool(links, CONCURRENCY, async (link, i) => {
     try {
-      const ad = parseAd(await fetchHtml(link));
+      const ad = parseAd(await fetchHtml(link), link);
       if (ad.title && (!strict || ad.looksLikeAd)) results[i] = ad; else skipped++;
     } catch (e) {
       failed.push(link);
